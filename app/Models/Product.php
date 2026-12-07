@@ -36,6 +36,15 @@ class Product extends Model
         'alert_threshold' => 'integer',
     ];
 
+    protected $appends = [
+        'image_url',
+    ];
+
+    public function getImageUrlAttribute(): ?string
+    {
+        return $this->image_path ? asset('storage/'.$this->image_path) : null;
+    }
+
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
@@ -64,6 +73,23 @@ class Product extends Model
         return $this->belongsToMany(Store::class, 'store_products')
             ->withPivot('sale_price', 'alert_threshold', 'is_active')
             ->withTimestamps();
+    }
+
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+
+    /**
+     * Calculer le stock actuel pour une boutique selon les mouvements réels (RG-01).
+     */
+    public function getStockForStore(Store|int $store): int
+    {
+        $storeId = $store instanceof Store ? $store->id : $store;
+
+        return (int) $this->stockMovements()
+            ->where('store_id', $storeId)
+            ->sum('quantity');
     }
 
     /**

@@ -1,44 +1,25 @@
 <template>
-    <div class="min-h-screen bg-slate-100 flex flex-col text-slate-800">
-        <!-- Navigation Supérieure -->
-        <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between">
-                <div class="flex items-center gap-6">
-                    <router-link to="/dashboard" class="flex items-center gap-3">
-                        <div class="w-11 h-11 rounded-xl bg-sky-600 text-white font-black flex items-center justify-center text-xl shadow-sm">
-                            EC
-                        </div>
-                        <span class="text-xl font-bold text-slate-900 tracking-tight hidden sm:inline">EyesComp</span>
-                    </router-link>
-
-                    <nav class="flex items-center gap-2 pl-4 border-l border-slate-200 text-base font-medium">
-                        <router-link to="/dashboard" class="px-3.5 py-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
-                            Tableau de bord
-                        </router-link>
-                        <router-link to="/products" class="px-3.5 py-2 rounded-xl bg-sky-50 text-sky-700 font-bold">
-                            Catalogue Produits
-                        </router-link>
-                    </nav>
-                </div>
-
-                <div class="flex items-center gap-3">
-                    <div class="hidden sm:flex items-center gap-2 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700">
-                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                        <span>{{ authStore.currentStore?.name || 'Boutique Principale' }}</span>
-                    </div>
-
-                    <button
-                        @click="openProductModal()"
-                        class="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 active:scale-95 text-white text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-2 cursor-pointer"
-                    >
-                        <span>+ Nouveau Produit</span>
-                    </button>
-                </div>
-            </div>
-        </header>
+    <AppLayout
+        pageTitle="Catalogue Produits"
+        pageSubtitle="Gestion des fiches articles, prix et catégories (F-PROD-01 à F-PROD-05)"
+    >
+        <template #header-actions>
+            <button
+                @click="openCategoryModal()"
+                class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer"
+            >
+                <span>📂 Catégories</span>
+            </button>
+            <button
+                @click="openProductModal()"
+                class="px-4 sm:px-5 py-2.5 bg-sky-600 hover:bg-sky-700 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-2 cursor-pointer"
+            >
+                <span>+ Nouveau Produit</span>
+            </button>
+        </template>
 
         <!-- Contenu -->
-        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        <div class="max-w-7xl mx-auto space-y-6">
             <!-- Barre d'outils / Filtres -->
             <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row gap-4 items-center justify-between">
                 <div class="relative w-full md:w-96">
@@ -91,7 +72,7 @@
                     </div>
                     <p class="text-lg font-bold text-slate-800">Aucun produit dans le catalogue</p>
                     <p class="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                        Commencez par ajouter vos articles pour pouvoir enregistrer des ventes et suivre le stock.
+                        Commencez par ajouter vos articles avec leurs photos pour enregistrer vos ventes rapidement.
                     </p>
                     <button
                         @click="openProductModal()"
@@ -105,6 +86,7 @@
                     <table class="w-full text-left text-base text-slate-700">
                         <thead class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider">
                             <tr>
+                                <th class="py-4 px-5">Photo</th>
                                 <th class="py-4 px-5">Produit</th>
                                 <th class="py-4 px-5">Catégorie</th>
                                 <th class="py-4 px-5">Unité de base</th>
@@ -117,32 +99,39 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             <tr v-for="product in products" :key="product.id" class="hover:bg-slate-50/70 transition">
-                                <td class="py-4 px-5">
+                                <!-- Colonne Photo Miniature -->
+                                <td class="py-3.5 px-5 w-16">
+                                    <div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0 shadow-2xs">
+                                        <img v-if="product.image_url" :src="product.image_url" :alt="product.name" class="w-full h-full object-cover" />
+                                        <span v-else class="text-xl">📦</span>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-5">
                                     <div class="font-bold text-slate-900 text-base">{{ product.name }}</div>
                                     <div class="text-xs text-slate-500 flex items-center gap-3 mt-1">
                                         <span v-if="product.sku" class="font-mono bg-slate-100 px-1.5 py-0.5 rounded">SKU: {{ product.sku }}</span>
                                         <span v-if="product.barcode" class="font-mono bg-slate-100 px-1.5 py-0.5 rounded">EAN: {{ product.barcode }}</span>
                                     </div>
                                 </td>
-                                <td class="py-4 px-5 text-sm font-semibold text-slate-600">
+                                <td class="py-3.5 px-5 text-sm font-semibold text-slate-600">
                                     {{ product.category?.name || 'Sans catégorie' }}
                                 </td>
-                                <td class="py-4 px-5 text-sm text-slate-600">
+                                <td class="py-3.5 px-5 text-sm text-slate-600">
                                     {{ product.base_unit }}
                                 </td>
-                                <td class="py-4 px-5 text-right text-sm font-medium text-slate-500">
+                                <td class="py-3.5 px-5 text-right text-sm font-medium text-slate-500">
                                     {{ formatCurrency(product.purchase_price) }}
                                 </td>
-                                <td class="py-4 px-5 text-right">
+                                <td class="py-3.5 px-5 text-right">
                                     <span class="font-extrabold text-slate-900 text-base">{{ formatCurrency(product.sale_price) }}</span>
                                 </td>
-                                <td class="py-4 px-5 text-center">
+                                <td class="py-3.5 px-5 text-center">
                                     <span v-if="product.units && product.units.length > 0" class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700">
                                         {{ product.units.length }} unité(s)
                                     </span>
                                     <span v-else class="text-slate-300 text-sm">—</span>
                                 </td>
-                                <td class="py-4 px-5 text-center">
+                                <td class="py-3.5 px-5 text-center">
                                     <span
                                         :class="[
                                             'inline-flex items-center px-3 py-1 rounded-full text-xs font-bold',
@@ -152,7 +141,7 @@
                                         {{ product.status === 'active' ? 'Actif' : 'Archivé' }}
                                     </span>
                                 </td>
-                                <td class="py-4 px-5 text-right">
+                                <td class="py-3.5 px-5 text-right">
                                     <div class="flex items-center justify-end gap-1.5">
                                         <button
                                             @click="openProductModal(product)"
@@ -179,7 +168,7 @@
                     </table>
                 </div>
             </div>
-        </main>
+        </div>
 
         <!-- Modal Ajout/Modification Produit -->
         <div v-if="showProductModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -192,6 +181,29 @@
                 </div>
 
                 <form @submit.prevent="saveProduct" class="p-6 space-y-5 overflow-y-auto flex-1 text-base">
+                    <!-- Section Photo du produit -->
+                    <div class="flex items-center gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
+                        <div class="w-20 h-20 rounded-xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
+                            <img v-if="productImagePreview" :src="productImagePreview" alt="Aperçu" class="w-full h-full object-cover" />
+                            <span v-else class="text-3xl text-slate-300">📷</span>
+                        </div>
+                        <div class="flex-1">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                                Photo du produit (facultatif)
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <label class="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 active:scale-95 text-slate-700 text-xs font-bold rounded-xl cursor-pointer shadow-xs transition">
+                                    <span>{{ productImagePreview ? 'Changer la photo' : 'Ajouter une photo' }}</span>
+                                    <input type="file" accept="image/*" class="hidden" @change="onProductImageSelected" />
+                                </label>
+                                <button v-if="productImagePreview" type="button" @click="removeProductImage" class="text-xs text-rose-600 hover:underline font-semibold cursor-pointer">
+                                    Supprimer
+                                </button>
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-1">Format carré recommandé • JPG, PNG, WEBP (Max 5 Mo)</p>
+                        </div>
+                    </div>
+
                     <div>
                         <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Nom du produit *</label>
                         <input
@@ -447,11 +459,12 @@
                 </div>
             </div>
         </div>
-    </div>
+    </AppLayout>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue';
+import AppLayout from '../layouts/AppLayout.vue';
 import { useAuthStore } from '../stores/auth';
 import api from '../api';
 
@@ -468,6 +481,9 @@ const selectedCategory = ref('');
 
 const showProductModal = ref(false);
 const editingProduct = ref(null);
+const productImageFile = ref(null);
+const productImagePreview = ref(null);
+const removeImageFlag = ref(false);
 
 const showCategoryModal = ref(false);
 const newCategoryName = ref('');
@@ -524,8 +540,30 @@ const handleSearch = () => {
     }, 250);
 };
 
+const onProductImageSelected = (event) => {
+    const file = event.target.files?.[0];
+    if (file) {
+        if (file.size > 5 * 1024 * 1024) {
+            alert('La taille de la photo ne doit pas dépasser 5 Mo.');
+            return;
+        }
+        productImageFile.value = file;
+        productImagePreview.value = URL.createObjectURL(file);
+        removeImageFlag.value = false;
+    }
+};
+
+const removeProductImage = () => {
+    productImageFile.value = null;
+    productImagePreview.value = null;
+    removeImageFlag.value = true;
+};
+
 const openProductModal = (product = null) => {
     editingProduct.value = product;
+    productImageFile.value = null;
+    removeImageFlag.value = false;
+
     if (product) {
         productForm.name = product.name;
         productForm.category_id = product.category_id;
@@ -536,6 +574,7 @@ const openProductModal = (product = null) => {
         productForm.sale_price = product.sale_price;
         productForm.alert_threshold = product.alert_threshold;
         productForm.units = product.units ? JSON.parse(JSON.stringify(product.units)) : [];
+        productImagePreview.value = product.image_url || null;
     } else {
         productForm.name = '';
         productForm.category_id = null;
@@ -546,6 +585,7 @@ const openProductModal = (product = null) => {
         productForm.sale_price = 0;
         productForm.alert_threshold = 5;
         productForm.units = [];
+        productImagePreview.value = null;
     }
     showProductModal.value = true;
 };
@@ -565,11 +605,42 @@ const removeUnitRow = (idx) => {
 const saveProduct = async () => {
     isSaving.value = true;
     try {
-        if (editingProduct.value) {
-            await api.put(`/products/${editingProduct.value.id}`, productForm);
-        } else {
-            await api.post('/products', productForm);
+        const formData = new FormData();
+        formData.append('name', productForm.name);
+        if (productForm.category_id) formData.append('category_id', productForm.category_id);
+        if (productForm.base_unit) formData.append('base_unit', productForm.base_unit);
+        if (productForm.sku) formData.append('sku', productForm.sku);
+        if (productForm.barcode) formData.append('barcode', productForm.barcode);
+        formData.append('purchase_price', productForm.purchase_price);
+        formData.append('sale_price', productForm.sale_price);
+        formData.append('alert_threshold', productForm.alert_threshold);
+
+        // Unités
+        if (productForm.units && productForm.units.length > 0) {
+            productForm.units.forEach((u, i) => {
+                if (u.id) formData.append(`units[${i}][id]`, u.id);
+                formData.append(`units[${i}][unit_name]`, u.unit_name);
+                formData.append(`units[${i}][conversion_factor]`, u.conversion_factor);
+                formData.append(`units[${i}][sale_price]`, u.sale_price);
+                if (u.barcode) formData.append(`units[${i}][barcode]`, u.barcode);
+            });
         }
+
+        // Photo
+        if (productImageFile.value) {
+            formData.append('image', productImageFile.value);
+        }
+        if (removeImageFlag.value) {
+            formData.append('remove_image', '1');
+        }
+
+        if (editingProduct.value) {
+            formData.append('_method', 'PUT');
+            await api.post(`/products/${editingProduct.value.id}`, formData);
+        } else {
+            await api.post('/products', formData);
+        }
+
         showProductModal.value = false;
         fetchProducts();
     } catch (e) {

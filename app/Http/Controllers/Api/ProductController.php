@@ -11,6 +11,7 @@ use App\Models\StoreProduct;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class ProductController extends Controller
 {
@@ -48,6 +49,8 @@ class ProductController extends Controller
         }
 
         return response()->json([
+            'status' => 'success',
+            'data' => $products,
             'products' => $products,
         ]);
     }
@@ -92,6 +95,7 @@ class ProductController extends Controller
                 'base_unit' => $product->base_unit,
                 'purchase_price' => $product->purchase_price,
                 'sale_price' => $storeId ? $product->getPriceForStore($storeId) : $product->sale_price,
+                'image_url' => $product->image_url,
                 'units' => $product->units->map(function ($unit) {
                     return [
                         'id' => $unit->id,
@@ -116,7 +120,12 @@ class ProductController extends Controller
     {
         $validated = $request->validated();
 
-        $product = DB::transaction(function () use ($validated) {
+        $product = DB::transaction(function () use ($validated, $request) {
+            $imagePath = null;
+            if ($request->hasFile('image')) {
+                $imagePath = $request->file('image')->store('products', 'public');
+            }
+
             $product = Product::create([
                 'category_id' => $validated['category_id'] ?? null,
                 'name' => $validated['name'],
@@ -126,6 +135,7 @@ class ProductController extends Controller
                 'purchase_price' => $validated['purchase_price'],
                 'sale_price' => $validated['sale_price'],
                 'alert_threshold' => $validated['alert_threshold'] ?? 5,
+                'image_path' => $imagePath,
                 'description' => $validated['description'] ?? null,
                 'status' => $validated['status'] ?? 'active',
             ]);
@@ -181,8 +191,8 @@ class ProductController extends Controller
     {
         $validated = $request->validated();
 
-        DB::transaction(function () use ($validated, $product) {
-            $product->update([
+        DB::transaction(function () use ($validated, $product, $request) {
+            $updateData = [
                 'category_id' => $validated['category_id'] ?? $product->category_id,
                 'name' => $validated['name'] ?? $product->name,
                 'sku' => array_key_exists('sku', $validated) ? $validated['sku'] : $product->sku,
@@ -193,7 +203,21 @@ class ProductController extends Controller
                 'alert_threshold' => $validated['alert_threshold'] ?? $product->alert_threshold,
                 'description' => array_key_exists('description', $validated) ? $validated['description'] : $product->description,
                 'status' => $validated['status'] ?? $product->status,
-            ]);
+            ];
+
+            if ($request->boolean('remove_image')) {
+                if ($product->image_path && Storage::disk('public')->exists($product->image_path)) {
+                    Storage::disk('public')->delete($product->image_path);
+                }
+                $updateData['image_path'] = null;
+            } elseif ($request->hasFile('image')) {
+                if ($product->image_path && Storage::disk('public')->exists($product->image_path)) {
+                    Storage::disk('public')->delete($product->image_path);
+                }
+                $updateData['image_path'] = $request->file('image')->store('products', 'public');
+            }
+
+            $product->update($updateData);
 
             // Gestion des unités
             if (isset($validated['units'])) {

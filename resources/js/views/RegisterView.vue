@@ -73,10 +73,33 @@
                 </div>
 
                 <!-- Section Propriétaire -->
-                <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-3">
+                <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-4">
                     <span class="text-xs font-bold text-slate-500 uppercase tracking-wider block">
                         Informations du Propriétaire
                     </span>
+
+                    <!-- Photo de profil -->
+                    <div class="flex items-center gap-4 p-3 bg-white rounded-xl border border-slate-200/60">
+                        <div class="relative w-16 h-16 rounded-full bg-slate-100 border-2 border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-400 font-bold text-2xl shadow-inner">
+                            <img v-if="avatarPreview" :src="avatarPreview" alt="Aperçu avatar" class="w-full h-full object-cover" />
+                            <span v-else>{{ form.name ? form.name.charAt(0).toUpperCase() : '👤' }}</span>
+                        </div>
+                        <div class="flex-1">
+                            <label class="block text-xs font-bold text-slate-700 uppercase mb-1">
+                                Photo de profil (facultatif)
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <label class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer transition">
+                                    <span>Choisir une photo</span>
+                                    <input type="file" accept="image/*" class="hidden" @change="onAvatarSelected" />
+                                </label>
+                                <button v-if="avatarPreview" type="button" @click="removeAvatar" class="text-xs text-rose-600 hover:underline">
+                                    Supprimer
+                                </button>
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-1">JPG, PNG ou WEBP (Max 4 Mo)</p>
+                        </div>
+                    </div>
 
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">
@@ -182,6 +205,8 @@ const authStore = useAuthStore();
 
 const isLoading = ref(false);
 const errorMessage = ref('');
+const avatarFile = ref(null);
+const avatarPreview = ref(null);
 
 const form = reactive({
     name: '',
@@ -195,6 +220,23 @@ const form = reactive({
     currency: 'XOF',
 });
 
+const onAvatarSelected = (event) => {
+    const file = event.target.files?.[0];
+    if (file) {
+        if (file.size > 4 * 1024 * 1024) {
+            errorMessage.value = 'La taille de l\'image ne doit pas dépasser 4 Mo.';
+            return;
+        }
+        avatarFile.value = file;
+        avatarPreview.value = URL.createObjectURL(file);
+    }
+};
+
+const removeAvatar = () => {
+    avatarFile.value = null;
+    avatarPreview.value = null;
+};
+
 const handleRegister = async () => {
     isLoading.value = true;
     errorMessage.value = '';
@@ -206,7 +248,17 @@ const handleRegister = async () => {
     }
 
     try {
-        await authStore.registerOwner(form);
+        const formData = new FormData();
+        for (const [key, value] of Object.entries(form)) {
+            if (value !== null && value !== '') {
+                formData.append(key, value);
+            }
+        }
+        if (avatarFile.value) {
+            formData.append('avatar', avatarFile.value);
+        }
+
+        await authStore.registerOwner(formData);
         router.push('/dashboard');
     } catch (err) {
         const errorData = err.response?.data;

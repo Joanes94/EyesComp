@@ -22,6 +22,7 @@ class RegisterOwnerRequest extends FormRequest
             'business_type' => ['required', 'string', 'max:100'],
             'store_address' => ['nullable', 'string', 'max:500'],
             'currency' => ['nullable', 'string', 'size:3'],
+            'avatar' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:4096'],
         ];
     }
 

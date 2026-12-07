@@ -23,6 +23,7 @@ class StoreProductRequest extends FormRequest
             'sale_price' => ['required', 'integer', 'min:0'],
             'alert_threshold' => ['nullable', 'integer', 'min:0'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:5120'],
             'status' => ['nullable', 'string', 'in:active,archived'],
 
             // Unités de mesure avec conversions (F-PROD-03)

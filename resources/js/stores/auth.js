@@ -14,9 +14,25 @@ export const useAuthStore = defineStore('auth', {
         isAuthenticated: (state) => !!state.token,
         tenant: (state) => state.user?.tenant || null,
         roles: (state) => state.user?.roles?.map((r) => r.name) || [],
-        isOwner: (state) => state.roles.includes('owner'),
-        isManager: (state) => state.roles.includes('manager'),
-        isCashier: (state) => state.roles.includes('cashier'),
+        permissions: (state) => {
+            const direct = state.user?.permissions?.map((p) => p.name) || [];
+            const fromRoles = (state.user?.roles || []).flatMap((r) => (r.permissions || []).map((p) => p.name));
+            return [...new Set([...direct, ...fromRoles])];
+        },
+        isOwner: (state) => (state.user?.roles?.map((r) => r.name) || []).includes('owner'),
+        isManager: (state) => (state.user?.roles?.map((r) => r.name) || []).includes('manager'),
+        isCashier: (state) => (state.user?.roles?.map((r) => r.name) || []).includes('cashier'),
+        isStockKeeper: (state) => (state.user?.roles?.map((r) => r.name) || []).includes('stock_keeper'),
+        stores: (state) => state.user?.stores || [],
+        hasPermission: (state) => (perm) => {
+            const roleNames = state.user?.roles?.map((r) => r.name) || [];
+            if (roleNames.includes('owner') || roleNames.includes('super-admin')) {
+                return true;
+            }
+            const direct = state.user?.permissions?.map((p) => p.name) || [];
+            const fromRoles = (state.user?.roles || []).flatMap((r) => (r.permissions || []).map((p) => p.name));
+            return direct.includes(perm) || fromRoles.includes(perm);
+        },
     },
 
     actions: {
@@ -78,6 +94,15 @@ export const useAuthStore = defineStore('auth', {
             } finally {
                 this.isLoading = false;
             }
+        },
+
+        async switchStore(storeId) {
+            const response = await api.post(`/stores/${storeId}/switch`);
+            if (response.data.current_store) {
+                this.currentStore = response.data.current_store;
+                localStorage.setItem('eyescomp_current_store', JSON.stringify(this.currentStore));
+            }
+            return response.data;
         },
 
         async fetchMe() {

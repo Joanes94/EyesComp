@@ -26,6 +26,7 @@ class User extends Authenticatable
         'password',
         'pin_code',
         'status',
+        'avatar_path',
         'email_verified_at',
         'phone_verified_at',
         'last_active_at',
@@ -37,6 +38,21 @@ class User extends Authenticatable
         'remember_token',
         'pin_code',
     ];
+
+    protected $appends = [
+        'avatar_url',
+        'has_pin',
+    ];
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        return $this->avatar_path ? asset('storage/'.$this->avatar_path) : null;
+    }
+
+    public function getHasPinAttribute(): bool
+    {
+        return ! empty($this->pin_code);
+    }
 
     protected function casts(): array
     {

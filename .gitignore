@@ -31,3 +31,8 @@ Homestead.yaml
 # SQLite
 database/*.sqlite
 database/*.sqlite-journal
+
+# AI Agents & Skills
+/.claude/skills/
+/CLAUDE.md
+/AGENTS.md

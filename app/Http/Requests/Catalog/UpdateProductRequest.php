@@ -23,6 +23,8 @@ class UpdateProductRequest extends FormRequest
             'sale_price' => ['sometimes', 'required', 'integer', 'min:0'],
             'alert_threshold' => ['nullable', 'integer', 'min:0'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:5120'],
+            'remove_image' => ['nullable', 'boolean'],
             'status' => ['nullable', 'string', 'in:active,archived'],
 
             // Unités

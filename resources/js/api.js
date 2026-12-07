@@ -8,11 +8,14 @@ const api = axios.create({
     },
 });
 
-// Intercepteur pour injecter automatiquement le Bearer token
+// Intercepteur pour injecter automatiquement le Bearer token et supporter FormData
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem('eyescomp_token');
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+    }
+    if (config.data instanceof FormData) {
+        delete config.headers['Content-Type'];
     }
     return config;
 });

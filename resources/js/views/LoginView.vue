@@ -87,19 +87,22 @@
                 </button>
             </form>
 
-            <!-- Formulaire 2 : Caisse Express par Code PIN (F-AUTH-04) -->
+            <!-- Formulaire 2 : Caisse Express / Employé par Code PIN (F-AUTH-04) -->
             <form v-else @submit.prevent="handlePinLogin" class="space-y-4">
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                        Identifiant Boutique
+                        E-mail, Téléphone ou Code Boutique
                     </label>
                     <input
-                        v-model="pinForm.store_id"
-                        type="number"
+                        v-model="pinForm.identifier"
+                        type="text"
                         required
-                        placeholder="Ex: 1"
+                        placeholder="Ex: caissier@boutique.bj, 97001122 ou BOUTIQUE-01"
                         class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm text-slate-900"
                     />
+                    <p class="text-[11px] text-slate-400 mt-1">
+                        Entrez votre e-mail/téléphone ou le code de la boutique, puis tapez votre code PIN.
+                    </p>
                 </div>
 
                 <div>
@@ -194,7 +197,7 @@ const credentialsForm = reactive({
 });
 
 const pinForm = reactive({
-    store_id: 1,
+    identifier: '',
     pin_code: '',
 });
 
@@ -229,10 +232,24 @@ const handlePinLogin = async () => {
     isLoading.value = true;
     errorMessage.value = '';
     try {
-        await authStore.pinLogin(pinForm);
+        const raw = pinForm.identifier.trim();
+        const payload = { pin_code: pinForm.pin_code };
+
+        if (/^\d+$/.test(raw) && raw.length <= 4) {
+            payload.store_id = Number(raw);
+        } else if (raw.includes('@') || /^\+?\d{6,}$/.test(raw.replace(/\s+/g, ''))) {
+            payload.login = raw;
+        } else {
+            payload.store_code = raw;
+        }
+
+        await authStore.pinLogin(payload);
         router.push('/dashboard');
     } catch (err) {
-        errorMessage.value = err.response?.data?.message || err.response?.data?.errors?.pin_code?.[0] || 'Code PIN invalide.';
+        errorMessage.value = err.response?.data?.message
+            || err.response?.data?.errors?.pin_code?.[0]
+            || err.response?.data?.errors?.login?.[0]
+            || 'Identifiant ou code PIN invalide.';
     } finally {
         isLoading.value = false;
     }

@@ -24,6 +24,8 @@ class CategoryController extends Controller
             ->get();
 
         return response()->json([
+            'status' => 'success',
+            'data' => $categories,
             'categories' => $categories,
         ]);
     }
