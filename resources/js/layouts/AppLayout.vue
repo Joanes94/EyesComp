@@ -225,8 +225,8 @@
                             <div class="font-bold text-sm text-white truncate group-hover:text-sky-300 transition">
                                 {{ authStore.user?.name || 'Utilisateur' }}
                             </div>
-                            <div class="text-[11px] text-slate-300 capitalize">
-                                {{ getRoleLabel(authStore.roles?.[0]) }}
+                            <div class="text-[11px] text-slate-300 truncate">
+                                {{ (authStore.roles?.length ? authStore.roles.map(getRoleLabel).join(' · ') : 'Collaborateur') }}
                             </div>
                         </div>
                     </div>

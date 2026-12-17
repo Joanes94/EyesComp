@@ -54,12 +54,19 @@ class UserController extends Controller
     {
         $authUser = $request->user();
         $validated = $request->validated();
+        $roles = $this->extractEmployeeRoles($validated);
 
-        if ($validated['role'] === 'manager' && ! $authUser->isOwner()) {
+        if (empty($roles)) {
+            return response()->json([
+                'message' => 'Veuillez sélectionner au moins un rôle pour cet employé.',
+            ], 422);
+        }
+
+        if (in_array('manager', $roles, true) && ! $authUser->isOwner()) {
             abort(403, 'Seul le propriétaire peut créer un compte Gérant.');
         }
 
-        $employee = DB::transaction(function () use ($authUser, $validated) {
+        $employee = DB::transaction(function () use ($authUser, $validated, $roles) {
             $employee = User::create([
                 'tenant_id' => $authUser->tenant_id,
                 'name' => $validated['name'],
@@ -70,7 +77,7 @@ class UserController extends Controller
                 'status' => $validated['status'] ?? 'active',
             ]);
 
-            $employee->assignRole($validated['role']);
+            $employee->syncRoles($roles);
 
             $this->syncEmployeeStores(
                 employee: $employee,
@@ -134,12 +141,13 @@ class UserController extends Controller
 
             $user->update($updateData);
 
-            // Mise à jour du rôle (impossible de rétrograder un propriétaire)
-            if (! empty($validated['role']) && ! $user->isOwner() && $validated['role'] !== 'owner') {
-                if ($validated['role'] === 'manager' && ! $authUser->isOwner()) {
+            // Mise à jour du ou des rôles (impossible de rétrograder un propriétaire)
+            $requestedRoles = $this->extractEmployeeRoles($validated);
+            if (! empty($requestedRoles) && ! $user->isOwner() && ! in_array('owner', $requestedRoles, true)) {
+                if (in_array('manager', $requestedRoles, true) && ! $authUser->isOwner()) {
                     abort(403, 'Seul le propriétaire peut attribuer le rôle de Gérant.');
                 }
-                $user->syncRoles([$validated['role']]);
+                $user->syncRoles($requestedRoles);
             }
 
             if (array_key_exists('store_ids', $validated)) {
@@ -221,5 +229,26 @@ class UserController extends Controller
         }
 
         $employee->stores()->sync($syncPayload);
+    }
+
+    /**
+     * Extraire et normaliser la liste des rôles depuis `roles` (tableau) ou `role` (chaîne).
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<int, string>
+     */
+    protected function extractEmployeeRoles(array $validated): array
+    {
+        if (! empty($validated['roles']) && is_array($validated['roles'])) {
+            return array_values(array_unique(array_filter(
+                array_map(fn ($r) => trim((string) $r), $validated['roles'])
+            )));
+        }
+
+        if (! empty($validated['role'])) {
+            return [trim((string) $validated['role'])];
+        }
+
+        return [];
     }
 }

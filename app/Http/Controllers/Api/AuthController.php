@@ -90,7 +90,7 @@ class AuthController extends Controller
 
             return [
                 'token' => $token,
-                'user' => $owner->load(['roles', 'tenant', 'stores']),
+                'user' => $owner->load(['roles.permissions', 'permissions', 'tenant', 'stores']),
                 'store' => $store,
             ];
         });
@@ -145,7 +145,7 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Connexion réussie.',
             'token' => $token,
-            'user' => $user->load(['roles', 'permissions', 'tenant', 'stores']),
+            'user' => $user->load(['roles.permissions', 'permissions', 'tenant', 'stores']),
             'current_store' => $user->defaultStore(),
         ]);
     }
@@ -230,7 +230,7 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Connexion réussie.',
             'token' => $token,
-            'user' => $authenticatedUser->load(['roles', 'permissions', 'tenant', 'stores']),
+            'user' => $authenticatedUser->load(['roles.permissions', 'permissions', 'tenant', 'stores']),
             'current_store' => $store ?? $authenticatedUser->defaultStore(),
         ]);
     }
@@ -240,7 +240,7 @@ class AuthController extends Controller
      */
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user()->load(['roles', 'permissions', 'tenant', 'stores']);
+        $user = $request->user()->load(['roles.permissions', 'permissions', 'tenant', 'stores']);
 
         return response()->json([
             'user' => $user,
@@ -302,7 +302,7 @@ class AuthController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Profil mis à jour avec succès.',
-            'user' => $user->fresh(['roles', 'permissions', 'tenant', 'stores']),
+            'user' => $user->fresh(['roles.permissions', 'permissions', 'tenant', 'stores']),
         ]);
     }
 }

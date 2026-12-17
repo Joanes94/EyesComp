@@ -264,7 +264,7 @@ class DashboardKpiTest extends TestCase
     }
 
     /**
-     * Vérifier qu'un caissier ne reçoit pas les données sensibles de marge et valeur d'achat.
+     * Vérifier qu'un caissier reçoit uniquement son panneau caisse et aucune marge ni valeur d'achat.
      */
     public function test_cashier_cannot_view_margins_or_cost_valuation(): void
     {
@@ -272,8 +272,102 @@ class DashboardKpiTest extends TestCase
             ->getJson('/api/dashboard/kpis?period=month');
 
         $res->assertStatus(200)
+            ->assertJsonPath('data.dashboard_mode', 'cashier')
+            ->assertJsonPath('data.can_view_executive_kpis', false)
             ->assertJsonPath('data.can_view_margins', false)
             ->assertJsonPath('data.periods.month.gross_margin', null)
-            ->assertJsonPath('data.global_snapshot.stock_valuation_cost', null);
+            ->assertJsonPath('data.global_snapshot.stock_valuation_cost', null)
+            ->assertJsonPath('data.stock_panel', null)
+            ->assertJsonStructure(['data' => ['cashier_panel' => ['active_session', 'today_my_sales_count', 'today_my_sales_total', 'my_recent_sales']]]);
+    }
+
+    /**
+     * Vérifier le dashboard dédié au Magasinier (panneau stock uniquement, zéro donnée financière ou caisse).
+     */
+    public function test_stock_keeper_dashboard_shows_only_stock_panel(): void
+    {
+        $keeper = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Magasinier Paul',
+            'email' => 'paul@eyescomp.bj',
+            'password' => bcrypt('Secret123!'),
+            'status' => 'active',
+        ]);
+        $keeper->assignRole('stock_keeper');
+        $keeper->stores()->attach($this->store->id, ['is_default' => true]);
+        $keeperToken = $keeper->createToken('keeper')->plainTextToken;
+
+        $keeperRes = $this->withHeader('Authorization', 'Bearer '.$keeperToken)
+            ->getJson('/api/dashboard/kpis');
+
+        $keeperRes->assertStatus(200)
+            ->assertJsonPath('data.dashboard_mode', 'stock_keeper')
+            ->assertJsonPath('data.can_view_executive_kpis', false)
+            ->assertJsonPath('data.can_view_margins', false)
+            ->assertJsonPath('data.cashier_panel', null)
+            ->assertJsonPath('data.periods.day.revenue', null)
+            ->assertJsonPath('data.stock_panel.low_stock_count', 1);
+    }
+
+    /**
+     * Vérifier le dashboard d'un employé polyvalent (Caissier + Magasinier) : les deux panneaux sans marges.
+     */
+    public function test_polyvalent_employee_dashboard_combines_cashier_and_stock_panels(): void
+    {
+        $poly = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Polyvalent Marc',
+            'email' => 'marc@eyescomp.bj',
+            'password' => bcrypt('Secret123!'),
+            'status' => 'active',
+        ]);
+        $poly->syncRoles(['cashier', 'stock_keeper']);
+        $poly->stores()->attach($this->store->id, ['is_default' => true]);
+        $polyToken = $poly->createToken('poly')->plainTextToken;
+
+        $polyRes = $this->withHeader('Authorization', 'Bearer '.$polyToken)
+            ->getJson('/api/dashboard/kpis');
+
+        $polyRes->assertStatus(200)
+            ->assertJsonPath('data.dashboard_mode', 'combined')
+            ->assertJsonPath('data.can_view_executive_kpis', false)
+            ->assertJsonPath('data.can_view_margins', false)
+            ->assertJsonPath('data.stock_panel.low_stock_count', 1)
+            ->assertJsonStructure(['data' => ['cashier_panel', 'stock_panel']]);
+    }
+
+    /**
+     * Vérifier le dashboard Gérant scopé à ses boutiques affectées avec accès aux marges de sa boutique.
+     */
+    public function test_manager_dashboard_is_scoped_to_assigned_stores(): void
+    {
+        $secondStore = Store::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Annexe Calavi',
+            'code' => 'CAL1',
+            'currency' => 'XOF',
+            'is_active' => true,
+        ]);
+
+        $manager = User::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Gérant Nadia',
+            'email' => 'nadia@eyescomp.bj',
+            'password' => bcrypt('Secret123!'),
+            'status' => 'active',
+        ]);
+        $manager->assignRole('manager');
+        $manager->stores()->attach($this->store->id, ['is_default' => true]);
+        $managerToken = $manager->createToken('manager')->plainTextToken;
+
+        $managerRes = $this->withHeader('Authorization', 'Bearer '.$managerToken)
+            ->getJson("/api/dashboard/kpis?store_id={$secondStore->id}");
+
+        $managerRes->assertStatus(200)
+            ->assertJsonPath('data.dashboard_mode', 'manager')
+            ->assertJsonPath('data.can_view_executive_kpis', true)
+            ->assertJsonPath('data.can_view_margins', true)
+            ->assertJsonCount(1, 'data.stores')
+            ->assertJsonPath('data.selected_store_id', $this->store->id);
     }
 }

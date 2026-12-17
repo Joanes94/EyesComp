@@ -6,6 +6,7 @@ use App\Models\CashMovement;
 use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
+use App\Models\Inventory;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\Sale;
@@ -25,7 +26,8 @@ class DashboardService
     ) {}
 
     /**
-     * Construire le tableau de bord KPI complet pour le propriétaire (et gérant).
+     * Construire le tableau de bord adapté au(x) rôle(s) de l'utilisateur
+     * (Propriétaire, Gérant, Caissier, Magasinier ou employé polyvalent multi-rôles).
      *
      * @return array<string, mixed>
      */
@@ -36,45 +38,98 @@ class DashboardService
             $period = 'day';
         }
 
-        $stores = Store::where('tenant_id', $user->tenant_id)
-            ->orderBy('name')
-            ->get(['id', 'tenant_id', 'name', 'code', 'is_active']);
+        $roleNames = $user->getRoleNames()->values()->all();
+        $isOwner = in_array('owner', $roleNames, true) || in_array('super-admin', $roleNames, true);
+        $isManager = ! $isOwner && in_array('manager', $roleNames, true);
+
+        $hasCashierScope = $isOwner || $isManager || in_array('cashier', $roleNames, true) || $user->can('pos.access');
+        $hasStockScope = $isOwner || $isManager || in_array('stock_keeper', $roleNames, true) || $user->can('stock.adjust') || $user->can('stock.inventory');
+
+        $dashboardMode = $this->resolveDashboardMode($isOwner, $isManager, $hasCashierScope, $hasStockScope);
+
+        // Périmètre des boutiques accessibles : toutes pour le propriétaire, boutiques assignées pour l'équipe
+        if ($isOwner) {
+            $stores = Store::where('tenant_id', $user->tenant_id)
+                ->orderBy('name')
+                ->get(['id', 'tenant_id', 'name', 'code', 'is_active']);
+        } else {
+            $stores = $user->stores()
+                ->where('stores.tenant_id', $user->tenant_id)
+                ->orderBy('stores.name')
+                ->get(['stores.id', 'stores.tenant_id', 'stores.name', 'stores.code', 'stores.is_active']);
+
+            if ($stores->isEmpty()) {
+                $stores = Store::where('tenant_id', $user->tenant_id)
+                    ->orderBy('name')
+                    ->get(['id', 'tenant_id', 'name', 'code', 'is_active']);
+            }
+        }
 
         $selectedStore = $storeId ? $stores->firstWhere('id', $storeId) : null;
+        if (! $isOwner && ! $selectedStore && $stores->isNotEmpty()) {
+            $selectedStore = $stores->firstWhere('pivot.is_default', true) ?? $stores->first();
+        }
+
         $targetStoreIds = $selectedStore
             ? [$selectedStore->id]
             : $stores->pluck('id')->all();
 
-        $canViewMargins = $user->can('reports.cost_and_margin');
+        $canViewExecutiveKpis = $isOwner || $isManager;
+        $canViewMargins = $canViewExecutiveKpis && $user->can('reports.cost_and_margin');
 
-        // 1. Synthèse comparative des 5 périodes (Jour, Semaine, Mois, Année, Général)
+        // 1. Synthèse comparative des 5 périodes (complète pour Propriétaire/Gérant, assainie sinon)
         $periods = [];
         foreach ($validPeriods as $p) {
-            $periods[$p] = $this->computePeriodMetrics($targetStoreIds, $p, $canViewMargins);
+            $periods[$p] = $canViewExecutiveKpis
+                ? $this->computePeriodMetrics($targetStoreIds, $p, $canViewMargins)
+                : $this->emptySanitizedPeriodMetrics($p);
         }
 
         // 2. Détails approfondis sur la période active sélectionnée
         [$start, $end, $periodLabel] = $this->resolveDateRange($period);
 
-        $activeDetails = [
-            'period' => $period,
-            'label' => $periodLabel,
-            'payment_breakdown' => $this->computePaymentBreakdown($targetStoreIds, $start, $end),
-            'chart' => $this->computeTimeSeries($targetStoreIds, $period, $start, $end, $canViewMargins),
-            'top_products' => $this->computeTopProducts($targetStoreIds, $start, $end, $canViewMargins),
-            'recent_sales' => $this->getRecentSales($targetStoreIds, $start, $end),
-        ];
+        $activeDetails = $canViewExecutiveKpis
+            ? [
+                'period' => $period,
+                'label' => $periodLabel,
+                'payment_breakdown' => $this->computePaymentBreakdown($targetStoreIds, $start, $end),
+                'chart' => $this->computeTimeSeries($targetStoreIds, $period, $start, $end, $canViewMargins),
+                'top_products' => $this->computeTopProducts($targetStoreIds, $start, $end, $canViewMargins),
+                'recent_sales' => $this->getRecentSales($targetStoreIds, $start, $end),
+            ]
+            : [
+                'period' => $period,
+                'label' => $periodLabel,
+                'payment_breakdown' => [],
+                'chart' => [],
+                'top_products' => [],
+                'recent_sales' => [],
+            ];
 
-        // 3. Instantané global temps réel (caisses ouvertes, valeur stock, créances, alertes)
-        $globalSnapshot = $this->computeGlobalSnapshot(
-            $user->tenant_id,
-            $stores,
-            $selectedStore,
-            $targetStoreIds,
-            $canViewMargins
-        );
+        // 3. Instantané global temps réel (complet pour Propriétaire/Gérant, limité hors données sensibles sinon)
+        $globalSnapshot = $canViewExecutiveKpis
+            ? $this->computeGlobalSnapshot(
+                $user->tenant_id,
+                $stores,
+                $selectedStore,
+                $targetStoreIds,
+                $canViewMargins
+            )
+            : $this->emptySanitizedSnapshot();
+
+        // 4. Panneaux opérationnels dédiés (Caissier / Magasinier / Combiné / Gérant)
+        $cashierPanel = $hasCashierScope
+            ? $this->computeCashierPanel($user, $targetStoreIds)
+            : null;
+
+        $stockPanel = $hasStockScope
+            ? $this->computeStockPanel($user->tenant_id, $stores, $selectedStore, $targetStoreIds, $canViewMargins)
+            : null;
 
         return [
+            'dashboard_mode' => $dashboardMode,
+            'roles' => $roleNames,
+            'can_view_executive_kpis' => $canViewExecutiveKpis,
             'can_view_margins' => $canViewMargins,
             'stores' => $stores,
             'selected_store_id' => $selectedStore?->id,
@@ -82,6 +137,282 @@ class DashboardService
             'periods' => $periods,
             'active_details' => $activeDetails,
             'global_snapshot' => $globalSnapshot,
+            'cashier_panel' => $cashierPanel,
+            'stock_panel' => $stockPanel,
+        ];
+    }
+
+    protected function resolveDashboardMode(
+        bool $isOwner,
+        bool $isManager,
+        bool $hasCashierScope,
+        bool $hasStockScope
+    ): string {
+        if ($isOwner) {
+            return 'owner';
+        }
+
+        if ($isManager) {
+            return 'manager';
+        }
+
+        if ($hasCashierScope && $hasStockScope) {
+            return 'combined';
+        }
+
+        if ($hasStockScope) {
+            return 'stock_keeper';
+        }
+
+        return 'cashier';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function emptySanitizedPeriodMetrics(string $period): array
+    {
+        [, , $label] = $this->resolveDateRange($period);
+
+        return [
+            'period' => $period,
+            'label' => $label,
+            'revenue' => null,
+            'tickets_count' => 0,
+            'average_basket' => null,
+            'gross_margin' => null,
+            'margin_rate' => null,
+            'purchases_total' => null,
+            'purchases_count' => 0,
+            'cash_expenses' => null,
+            'debt_collections' => null,
+            'net_profit_estimate' => null,
+            'growth_percent' => null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function emptySanitizedSnapshot(): array
+    {
+        return [
+            'open_sessions_count' => 0,
+            'open_sessions_theoretical_cash' => null,
+            'open_sessions' => [],
+            'products_count' => 0,
+            'total_stock_units' => 0,
+            'stock_valuation_cost' => null,
+            'stock_valuation_sale' => null,
+            'low_stock_count' => 0,
+            'low_stock_alerts' => [],
+            'customers_count' => 0,
+            'indebted_customers_count' => 0,
+            'total_customer_debt' => null,
+            'top_debtors' => [],
+            'suppliers_count' => 0,
+            'total_supplier_debt' => null,
+        ];
+    }
+
+    /**
+     * Bloc opérationnel dédié au Caissier (caisse active, encaissements du jour, derniers tickets).
+     *
+     * @param  array<int, int>  $targetStoreIds
+     * @return array<string, mixed>
+     */
+    protected function computeCashierPanel(User $user, array $targetStoreIds): array
+    {
+        if (empty($targetStoreIds)) {
+            return [
+                'active_session' => null,
+                'today_my_sales_count' => 0,
+                'today_my_sales_total' => 0,
+                'today_my_payment_breakdown' => ['cash' => 0, 'momo' => 0, 'credit' => 0],
+                'today_debt_collections_count' => 0,
+                'today_debt_collections_total' => 0,
+                'my_recent_sales' => [],
+            ];
+        }
+
+        $activeSession = CashSession::with('store:id,name,code')
+            ->whereIn('store_id', $targetStoreIds)
+            ->where('status', 'open')
+            ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$user->id])
+            ->latest('opened_at')
+            ->first();
+
+        $todayStart = now()->startOfDay();
+        $todayEnd = now()->endOfDay();
+
+        $myTodaySales = Sale::whereIn('store_id', $targetStoreIds)
+            ->where('user_id', $user->id)
+            ->where('status', 'completed')
+            ->whereBetween('created_at', [$todayStart, $todayEnd])
+            ->get(['id', 'total_amount', 'payment_method']);
+
+        $breakdown = ['cash' => 0, 'momo' => 0, 'credit' => 0];
+        foreach ($myTodaySales as $sale) {
+            $method = (string) $sale->payment_method;
+            if ($method === 'cash') {
+                $breakdown['cash'] += (int) $sale->total_amount;
+            } elseif (str_starts_with($method, 'momo')) {
+                $breakdown['momo'] += (int) $sale->total_amount;
+            } elseif ($method === 'credit') {
+                $breakdown['credit'] += (int) $sale->total_amount;
+            }
+        }
+
+        $debtQuery = CustomerPayment::where('tenant_id', $user->tenant_id)
+            ->where('user_id', $user->id)
+            ->whereBetween('created_at', [$todayStart, $todayEnd]);
+
+        $myRecentSales = Sale::with('customer:id,name')
+            ->whereIn('store_id', $targetStoreIds)
+            ->where('user_id', $user->id)
+            ->latest()
+            ->limit(8)
+            ->get()
+            ->map(fn (Sale $sale) => [
+                'id' => $sale->id,
+                'receipt_number' => $sale->receipt_number,
+                'total_amount' => (int) $sale->total_amount,
+                'payment_method' => $sale->payment_method,
+                'status' => $sale->status,
+                'customer_name' => $sale->customer?->name ?? 'Client comptant',
+                'created_at' => $sale->created_at?->toIso8601String(),
+            ])
+            ->all();
+
+        return [
+            'active_session' => $activeSession ? [
+                'id' => $activeSession->id,
+                'store_id' => $activeSession->store_id,
+                'store_name' => $activeSession->store?->name,
+                'is_mine' => (int) $activeSession->user_id === (int) $user->id,
+                'opening_amount' => (int) $activeSession->opening_amount,
+                'total_sales_amount' => (int) $activeSession->total_sales_amount,
+                'total_cash_sales' => (int) $activeSession->total_cash_sales,
+                'total_momo_sales' => (int) $activeSession->total_momo_sales,
+                'total_credit_sales' => (int) $activeSession->total_credit_sales,
+                'total_cash_in' => (int) $activeSession->total_cash_in,
+                'total_cash_out' => (int) $activeSession->total_cash_out,
+                'theoretical_cash' => (int) $activeSession->theoretical_cash,
+                'opened_at' => $activeSession->opened_at?->toIso8601String(),
+            ] : null,
+            'today_my_sales_count' => $myTodaySales->count(),
+            'today_my_sales_total' => (int) $myTodaySales->sum('total_amount'),
+            'today_my_payment_breakdown' => $breakdown,
+            'today_debt_collections_count' => (clone $debtQuery)->count(),
+            'today_debt_collections_total' => (int) (clone $debtQuery)->sum('amount'),
+            'my_recent_sales' => $myRecentSales,
+        ];
+    }
+
+    /**
+     * Bloc opérationnel dédié au Magasinier (ruptures, réceptions en attente, inventaires, mouvements).
+     *
+     * @param  Collection<int, Store>  $stores
+     * @param  array<int, int>  $targetStoreIds
+     * @return array<string, mixed>
+     */
+    protected function computeStockPanel(
+        int $tenantId,
+        Collection $stores,
+        ?Store $selectedStore,
+        array $targetStoreIds,
+        bool $canViewFinancials
+    ): array {
+        $activeProductsCount = Product::where('tenant_id', $tenantId)
+            ->where('status', 'active')
+            ->count();
+
+        $totalStockUnits = empty($targetStoreIds)
+            ? 0
+            : (int) max(0, (int) StockMovement::whereIn('store_id', $targetStoreIds)->sum('quantity'));
+
+        $alertStore = $selectedStore ?? $stores->first();
+        $lowStockAlerts = $alertStore ? $this->stockService->getLowStockAlerts($alertStore) : collect();
+        $outOfStockCount = $lowStockAlerts->where('is_out_of_stock', true)->count();
+
+        $pendingPurchasesQuery = Purchase::with(['supplier:id,name', 'store:id,name'])
+            ->withCount('items')
+            ->whereIn('store_id', $targetStoreIds)
+            ->whereIn('status', ['pending', 'ordered', 'partial'])
+            ->latest();
+
+        $pendingPurchasesCount = empty($targetStoreIds) ? 0 : (clone $pendingPurchasesQuery)->count();
+        $pendingPurchases = empty($targetStoreIds)
+            ? []
+            : (clone $pendingPurchasesQuery)
+                ->limit(6)
+                ->get()
+                ->map(fn (Purchase $purchase) => [
+                    'id' => $purchase->id,
+                    'purchase_number' => $purchase->purchase_number,
+                    'supplier_name' => $purchase->supplier?->name ?? 'Fournisseur',
+                    'store_name' => $purchase->store?->name,
+                    'status' => $purchase->status,
+                    'items_count' => (int) $purchase->items_count,
+                    'delivery_date' => $purchase->delivery_date?->format('Y-m-d'),
+                    'total_amount' => $canViewFinancials ? (int) $purchase->total_amount : null,
+                    'created_at' => $purchase->created_at?->toIso8601String(),
+                ])
+                ->all();
+
+        $activeInventoriesQuery = Inventory::with('store:id,name')
+            ->withCount('lines')
+            ->whereIn('store_id', $targetStoreIds)
+            ->where('status', 'in_progress')
+            ->latest();
+
+        $activeInventoriesCount = empty($targetStoreIds) ? 0 : (clone $activeInventoriesQuery)->count();
+        $activeInventories = empty($targetStoreIds)
+            ? []
+            : (clone $activeInventoriesQuery)
+                ->limit(4)
+                ->get()
+                ->map(fn (Inventory $inv) => [
+                    'id' => $inv->id,
+                    'reference' => $inv->reference,
+                    'store_name' => $inv->store?->name,
+                    'lines_count' => (int) $inv->lines_count,
+                    'started_at' => $inv->started_at?->toIso8601String(),
+                ])
+                ->all();
+
+        $recentMovements = empty($targetStoreIds)
+            ? []
+            : StockMovement::with(['product:id,name,sku,base_unit', 'user:id,name'])
+                ->whereIn('store_id', $targetStoreIds)
+                ->latest()
+                ->limit(10)
+                ->get()
+                ->map(fn (StockMovement $mv) => [
+                    'id' => $mv->id,
+                    'product_name' => $mv->product?->name ?? 'Produit',
+                    'sku' => $mv->product?->sku,
+                    'unit' => $mv->product?->base_unit ?? 'u',
+                    'type' => $mv->type,
+                    'quantity' => (int) $mv->quantity,
+                    'reason' => $mv->reason,
+                    'reference_number' => $mv->reference_number,
+                    'user_name' => $mv->user?->name ?? 'Système',
+                    'created_at' => $mv->created_at?->toIso8601String(),
+                ])
+                ->all();
+
+        return [
+            'active_products_count' => $activeProductsCount,
+            'total_stock_units' => $totalStockUnits,
+            'out_of_stock_count' => $outOfStockCount,
+            'low_stock_count' => $lowStockAlerts->count(),
+            'low_stock_alerts' => $lowStockAlerts->take(10)->values()->all(),
+            'pending_purchases_count' => $pendingPurchasesCount,
+            'pending_purchases' => $pendingPurchases,
+            'active_inventories_count' => $activeInventoriesCount,
+            'active_inventories' => $activeInventories,
+            'recent_movements' => $recentMovements,
         ];
     }
 

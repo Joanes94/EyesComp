@@ -167,4 +167,58 @@ class TeamAndStoreTest extends TestCase
         $switchRes->assertStatus(200)
             ->assertJsonPath('current_store.id', $newStoreId);
     }
+
+    /**
+     * Le propriétaire peut affecter plusieurs rôles à un seul employé (ex: Caissier + Magasinier)
+     * et toutes ses permissions de rôle sont retournées à la connexion.
+     */
+    public function test_owner_can_assign_multiple_roles_to_polyvalent_employee(): void
+    {
+        $createRes = $this->withHeader('Authorization', 'Bearer '.$this->ownerToken)
+            ->postJson('/api/users', [
+                'name' => 'Salif Polyvalent',
+                'email' => 'salif@trinite.bj',
+                'phone' => '+22996333333',
+                'password' => 'PolyPass123',
+                'pin_code' => '7788',
+                'roles' => ['cashier', 'stock_keeper'],
+                'store_ids' => [$this->store->id],
+                'default_store_id' => $this->store->id,
+            ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonCount(2, 'data.roles');
+
+        $loginRes = $this->postJson('/api/auth/login', [
+            'login' => 'salif@trinite.bj',
+            'password' => 'PolyPass123',
+        ]);
+
+        $loginRes->assertStatus(200);
+        $roleNames = collect($loginRes->json('user.roles'))->pluck('name')->all();
+        $this->assertEqualsCanonicalizing(['cashier', 'stock_keeper'], $roleNames);
+
+        $allPermissions = collect($loginRes->json('user.roles'))
+            ->flatMap(fn ($r) => collect($r['permissions'] ?? [])->pluck('name'))
+            ->unique()
+            ->all();
+
+        $this->assertContains('pos.access', $allPermissions);
+        $this->assertContains('stock.inventory', $allPermissions);
+        $this->assertNotContains('reports.cost_and_margin', $allPermissions);
+
+        // Mise à jour vers un seul rôle puis retour multi-rôles
+        $employeeId = $createRes->json('data.id');
+        $updateRes = $this->withHeader('Authorization', 'Bearer '.$this->ownerToken)
+            ->putJson("/api/users/{$employeeId}", [
+                'name' => 'Salif Polyvalent',
+                'email' => 'salif@trinite.bj',
+                'phone' => '+22996333333',
+                'roles' => ['manager'],
+            ]);
+
+        $updateRes->assertStatus(200)
+            ->assertJsonCount(1, 'data.roles')
+            ->assertJsonPath('data.roles.0.name', 'manager');
+    }
 }

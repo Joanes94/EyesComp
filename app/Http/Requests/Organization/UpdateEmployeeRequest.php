@@ -26,6 +26,8 @@ class UpdateEmployeeRequest extends FormRequest
             'password' => ['nullable', 'string', 'min:6'],
             'pin_code' => ['nullable', 'string', 'digits_between:4,6'],
             'role' => ['nullable', 'string', 'in:owner,manager,cashier,stock_keeper'],
+            'roles' => ['nullable', 'array', 'min:1'],
+            'roles.*' => ['string', 'in:manager,cashier,stock_keeper'],
             'status' => ['nullable', 'string', 'in:active,inactive'],
             'store_ids' => ['nullable', 'array'],
             'store_ids.*' => ['integer', 'exists:stores,id'],

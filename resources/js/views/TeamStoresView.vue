@@ -152,12 +152,23 @@
                                     </td>
 
                                     <td class="py-3.5 px-4">
-                                        <span
-                                            class="inline-block px-2.5 py-1 rounded-lg text-xs font-bold"
-                                            :class="getRoleBadgeClass(emp.roles?.[0]?.name)"
-                                        >
-                                            {{ getRoleLabel(emp.roles?.[0]?.name) }}
-                                        </span>
+                                        <div class="flex flex-wrap items-center gap-1">
+                                            <span
+                                                v-for="r in (emp.roles || [])"
+                                                :key="'role-badge-' + emp.id + '-' + r.name"
+                                                class="inline-block px-2.5 py-1 rounded-lg text-xs font-bold"
+                                                :class="getRoleBadgeClass(r.name)"
+                                            >
+                                                {{ getRoleLabel(r.name) }}
+                                            </span>
+                                            <span
+                                                v-if="(emp.roles || []).length > 1"
+                                                class="inline-block px-2 py-0.5 rounded-md bg-violet-100 text-violet-800 text-[10px] font-black uppercase"
+                                                title="Cet employé cumule plusieurs rôles"
+                                            >
+                                                Polyvalent
+                                            </span>
+                                        </div>
                                     </td>
 
                                     <td class="py-3.5 px-4 text-xs">
@@ -358,20 +369,46 @@
                         </div>
                     </div>
 
-                    <!-- Rôle & Statut -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Rôle attribué *</label>
-                            <select
-                                v-model="empForm.role"
-                                :disabled="editingEmployee && isEmployeeOwner(editingEmployee)"
-                                class="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
+                    <!-- Rôles (Sélection multiple possible) & Statut -->
+                    <div class="space-y-3">
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <label class="block text-xs font-bold text-slate-600 uppercase">
+                                    Rôle(s) attribué(s) *
+                                </label>
+                                <span class="text-[11px] text-slate-400">
+                                    Cochez un ou plusieurs rôles (ex: Caissier + Magasinier)
+                                </span>
+                            </div>
+
+                            <div
+                                v-if="editingEmployee && isEmployeeOwner(editingEmployee)"
+                                class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-900"
                             >
-                                <option value="cashier">🛒 Caissier / Vendeur</option>
-                                <option value="stock_keeper">📦 Magasinier</option>
-                                <option v-if="authStore.isOwner" value="manager">👔 Gérant Magasin</option>
-                                <option v-if="editingEmployee && isEmployeeOwner(editingEmployee)" value="owner">👑 Propriétaire</option>
-                            </select>
+                                👑 Propriétaire (Administrateur complet de l'entreprise)
+                            </div>
+
+                            <div v-else class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <label
+                                    v-for="opt in assignableRoleOptions"
+                                    :key="'role-opt-' + opt.value"
+                                    class="p-3 rounded-xl border text-xs cursor-pointer transition flex items-start gap-2.5"
+                                    :class="empForm.roles.includes(opt.value)
+                                        ? 'bg-sky-50 border-sky-400 text-sky-950 shadow-2xs'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        :value="opt.value"
+                                        v-model="empForm.roles"
+                                        class="mt-0.5 rounded text-sky-600 focus:ring-sky-500"
+                                    />
+                                    <div>
+                                        <span class="font-bold block">{{ opt.icon }} {{ opt.label }}</span>
+                                        <span class="text-[10px] text-slate-500 leading-tight block mt-0.5">{{ opt.shortDesc }}</span>
+                                    </div>
+                                </label>
+                            </div>
                         </div>
 
                         <div>
@@ -387,21 +424,31 @@
                         </div>
                     </div>
 
-                    <!-- Aperçu des droits du rôle choisi -->
-                    <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200/70 text-xs text-sky-900">
-                        <strong class="block mb-0.5">Droits du rôle {{ getRoleLabel(empForm.role) }} :</strong>
-                        <span v-if="empForm.role === 'cashier'">
-                            Accès Caisse POS, ouverture/clôture de caisse, consultation catalogue & stocks, clients et encaissement de dettes (sans voir vos prix d'achat ni marges).
+                    <!-- Aperçu combiné des droits selon les rôles cochés -->
+                    <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200/70 text-xs text-sky-900 space-y-1">
+                        <strong class="block">
+                            Droits sélectionnés ({{ selectedRolesSummary }}) :
+                        </strong>
+                        <span v-if="editingEmployee && isEmployeeOwner(editingEmployee)" class="block">
+                            Accès complet Administrateur Entreprise sur toutes les boutiques, finances et paramètres.
                         </span>
-                        <span v-else-if="empForm.role === 'stock_keeper'">
-                            Accès Gestion des Stocks, ajustements motivés, Inventaires Physiques et Achats/Fournisseurs (sans accès à la caisse POS).
-                        </span>
-                        <span v-else-if="empForm.role === 'manager'">
-                            Gestion complète de la boutique : Caisse POS, annulation de ventes, Stocks, Inventaires, Achats, Clients et rapports de marge.
-                        </span>
-                        <span v-else>
-                            Accès complet Administrateur Entreprise sur toutes les boutiques et paramètres.
-                        </span>
+                        <template v-else>
+                            <span v-if="empForm.roles.length === 0" class="block text-rose-700 font-semibold">
+                                Sélectionnez au moins un rôle ci-dessus.
+                            </span>
+                            <span v-if="empForm.roles.includes('manager')" class="block">
+                                • <strong>Gérant</strong> : Pilotage complet de la boutique (Caisse, annulations, Stocks, Inventaires, Achats, Clients et marges).
+                            </span>
+                            <span v-if="empForm.roles.includes('cashier')" class="block">
+                                • <strong>Caissier</strong> : Caisse POS, ouverture/clôture de caisse, clients et encaissement de dettes (sans coûts d'achat ni marges).
+                            </span>
+                            <span v-if="empForm.roles.includes('stock_keeper')" class="block">
+                                • <strong>Magasinier</strong> : Stocks, ajustements motivés, Inventaires Physiques et réceptions Achats/Fournisseurs.
+                            </span>
+                            <span v-if="empForm.roles.includes('cashier') && empForm.roles.includes('stock_keeper') && !empForm.roles.includes('manager')" class="block text-violet-800 font-semibold pt-0.5">
+                                ★ Profil polyvalent : cet employé verra les blocs Caisse et Stock sur son tableau de bord, tout en gardant les marges confidentielles.
+                            </span>
+                        </template>
                     </div>
 
                     <!-- Identifiants Mot de passe + Code PIN -->
@@ -633,10 +680,29 @@ const empForm = reactive({
     phone: '',
     password: '',
     pin_code: '',
-    role: 'cashier',
+    roles: ['cashier'],
     status: 'active',
     store_ids: [],
     default_store_id: null,
+});
+
+const assignableRoleOptions = computed(() => {
+    const opts = [
+        { value: 'cashier', icon: '🛒', label: 'Caissier', shortDesc: 'POS, caisse, encaissement dettes' },
+        { value: 'stock_keeper', icon: '📦', label: 'Magasinier', shortDesc: 'Stock, inventaires, réceptions' },
+    ];
+    if (authStore.isOwner) {
+        opts.push({ value: 'manager', icon: '👔', label: 'Gérant', shortDesc: 'Tout sur sa boutique + marges' });
+    }
+    return opts;
+});
+
+const selectedRolesSummary = computed(() => {
+    if (editingEmployee.value && isEmployeeOwner(editingEmployee.value)) {
+        return 'Propriétaire';
+    }
+    if (!empForm.roles.length) return 'Aucun rôle';
+    return empForm.roles.map(getRoleLabel).join(' + ');
 });
 
 // Modal Boutique
@@ -708,7 +774,7 @@ const openCreateEmployeeModal = () => {
     empForm.phone = '';
     empForm.password = '';
     empForm.pin_code = '';
-    empForm.role = 'cashier';
+    empForm.roles = ['cashier'];
     empForm.status = 'active';
     const defaultId = authStore.currentStore?.id || stores.value[0]?.id || null;
     empForm.store_ids = defaultId ? [defaultId] : [];
@@ -724,7 +790,8 @@ const openEditEmployeeModal = (emp) => {
     empForm.phone = emp.phone || '';
     empForm.password = '';
     empForm.pin_code = '';
-    empForm.role = emp.roles?.[0]?.name || 'cashier';
+    const assigned = (emp.roles || []).map(r => r.name).filter(r => r !== 'owner');
+    empForm.roles = assigned.length ? assigned : ['cashier'];
     empForm.status = emp.status || 'active';
     empForm.store_ids = (emp.stores || []).map(s => s.id);
     const def = (emp.stores || []).find(s => s.pivot?.is_default);
@@ -734,18 +801,27 @@ const openEditEmployeeModal = (emp) => {
 };
 
 const saveEmployee = async () => {
-    savingEmployee.value = true;
     empFormError.value = '';
+
+    const isTargetOwner = editingEmployee.value && isEmployeeOwner(editingEmployee.value);
+    if (!isTargetOwner && (!empForm.roles || empForm.roles.length === 0)) {
+        empFormError.value = 'Veuillez cocher au moins un rôle pour cet employé.';
+        return;
+    }
+
+    savingEmployee.value = true;
     try {
         const payload = {
             name: empForm.name,
             email: empForm.email || null,
             phone: empForm.phone || null,
-            role: empForm.role,
             status: empForm.status,
             store_ids: empForm.store_ids,
             default_store_id: empForm.default_store_id,
         };
+        if (!isTargetOwner) {
+            payload.roles = empForm.roles;
+        }
         if (empForm.password) {
             payload.password = empForm.password;
         }

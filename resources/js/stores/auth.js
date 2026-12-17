@@ -23,6 +23,11 @@ export const useAuthStore = defineStore('auth', {
         isManager: (state) => (state.user?.roles?.map((r) => r.name) || []).includes('manager'),
         isCashier: (state) => (state.user?.roles?.map((r) => r.name) || []).includes('cashier'),
         isStockKeeper: (state) => (state.user?.roles?.map((r) => r.name) || []).includes('stock_keeper'),
+        hasRole: (state) => (role) => (state.user?.roles?.map((r) => r.name) || []).includes(role),
+        hasAnyRole: (state) => (roles) => {
+            const assigned = state.user?.roles?.map((r) => r.name) || [];
+            return roles.some((r) => assigned.includes(r));
+        },
         stores: (state) => state.user?.stores || [],
         hasPermission: (state) => (perm) => {
             const roleNames = state.user?.roles?.map((r) => r.name) || [];
